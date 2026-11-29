@@ -44,6 +44,7 @@ fix:
 clean:
     #!/usr/bin/bash
     set -eoux pipefail
+    rm -rf ./*_chunkah_*/
     touch _build
     find *_build* -exec rm -rf {} \;
     rm -f previous.manifest.json
@@ -132,16 +133,16 @@ rechunk $target_image=image_name $tag=default_tag:
 
     set -xeuo pipefail
 
-    CHUNKAH_CONFIG_FILE="$(mktemp)"
-    CHUNKAH_OUTPUT_DIR="$(mktemp -d ./"${target_image}"_chunkah_XXXXXX)"
-    trap 'rm -f "${CHUNKAH_CONFIG_FILE}"; rm -rf "${CHUNKAH_OUTPUT_DIR}"' EXIT
+    CHUNKAH_DIR="$(mktemp -d "./${target_image##*/}_chunkah_XXXXXX")"
+    trap 'rm -rf "${CHUNKAH_DIR}"' EXIT
 
-    podman inspect "${target_image}:${tag}" > "${CHUNKAH_CONFIG_FILE}"
+    mkdir "${CHUNKAH_DIR}/out"
+    podman inspect "${target_image}:${tag}" > "${CHUNKAH_DIR}/config.json"
 
     podman run --rm \
       --mount=type=image,src="${target_image}:${tag}",target=/chunkah \
-      -v "${CHUNKAH_CONFIG_FILE}:/chunkah-config.json:ro,Z" \
-      -v "${CHUNKAH_OUTPUT_DIR}:/run/out:Z" \
+      -v "${CHUNKAH_DIR}/config.json:/chunkah-config.json:ro,Z" \
+      -v "${CHUNKAH_DIR}/out:/run/out:Z" \
       quay.io/coreos/chunkah:latest \
       build \
       --verbose \
@@ -152,7 +153,7 @@ rechunk $target_image=image_name $tag=default_tag:
       --config /chunkah-config.json \
       --output oci:/run/out/chunked
 
-    CHUNKED_IMAGE="$(podman pull "oci:${CHUNKAH_OUTPUT_DIR}/chunked")"
+    CHUNKED_IMAGE="$(podman pull "oci:${CHUNKAH_DIR}/out/chunked")"
     podman tag "${CHUNKED_IMAGE}" "${target_image}:${tag}"
 
 # Split the image for smaller updates (Classical)!
