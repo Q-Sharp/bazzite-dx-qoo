@@ -44,7 +44,7 @@ fix:
 clean:
     #!/usr/bin/bash
     set -eoux pipefail
-    rm -rf ./*_chunkah_*/
+    rm -rf ./*_chunkah_*
     touch _build
     find *_build* -exec rm -rf {} \;
     rm -f previous.manifest.json
