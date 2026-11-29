@@ -62,6 +62,7 @@ sudo bootc switch --transport containers-storage localhost/bazzite-dx-qoo:latest
 ## Known Gotchas
 
 - `build.sh` runs with `set -ouex pipefail`, so any failing command aborts the whole image build — guard genuinely optional steps with `|| true` (as done for `modinfo`).
+- `just rechunk` gives the `podman inspect` output to chunkah as a file (`--config`). Do not use `CHUNKAH_CONFIG_STR` for this output. Linux limits one environment variable to 128 KiB. The base image has 256 layers, and its output is larger than this limit. Then `podman` does not start (`Argument list too long`).
 - `just check` runs `just --fmt --check` on every `*.just` file in the repo, including `system_files/usr/share/ublue-os/just/60-custom.just` — new ujust recipes must be fmt-clean or CI fails.
 - `nvidia-dp-fix.sh` replaces the NVIDIA modules with MOK-signed ones. A machine without the MOK enrolled gets no display under Secure Boot; a build without `MOK.priv` (local builds, fork PRs) keeps the stock modules and therefore the DisplayPort bug.
 - The stock patch list in `nvidia-dp-fix.sh` is a snapshot of what negativo17 and ublue-os/akmods applied to 615.71.09 on 2026-10-06; patches they add later for the same driver version are not picked up. Delete the script, `nvidia-patches/`, its call in `build.sh` and `gcc-c++` from the dep list once Bazzite ships a driver with the fix.

@@ -4,3 +4,4 @@ output
 _build-*/**
 cosign.key
 MOK.priv
+*_chunkah_*
