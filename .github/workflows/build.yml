@@ -1,17 +1,23 @@
 ---
 name: Build container image
+run-name: ${{ inputs.base_digest && format('Build for base {0}', inputs.base_digest) || '' }}
 on:
   pull_request:
     branches:
       - main
   schedule:
-    - cron: '05 10 * * *'  # 10:05am UTC everyday
+    - cron: '37 10 * * *'
   push:
     branches:
       - main
     paths-ignore:
       - '**/README.md'
   workflow_dispatch:
+    inputs:
+      base_digest:
+        description: Digest of the new base image that started this build
+        type: string
+        required: false
 
 env:
   IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"  # do not edit
