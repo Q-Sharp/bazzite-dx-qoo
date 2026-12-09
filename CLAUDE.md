@@ -16,7 +16,7 @@ The result is published to GHCR by CI; end users consume it via `sudo bootc swit
 
 The build is a single pipeline: `Containerfile` → `build_files/build.sh` → `bootc container lint`.
 
-- **`Containerfile`**: bind-mounts `build_files/` and `system_files/` as `/ctx` from a scratch stage (they are never copied into the final image) and runs `/ctx/build.sh`.
+- **`Containerfile`**: takes the base image from `ARG BASE_IMAGE` (default `ghcr.io/ublue-os/bazzite-dx-nvidia:latest`, the only place it is named), bind-mounts `build_files/` and `system_files/` as `/ctx` from a scratch stage (they are never copied into the final image) and runs `/ctx/build.sh`.
 - **`build_files/build.sh`**: the place to install packages or make image modifications. It first copies `system_files/` onto `/`, then installs packages, then builds the kernel module. The module build queries the image's kernel version via `rpm -q kernel`, installs whichever build deps are missing (`kernel-devel-matched`, `gcc`, `gcc-c++`, `make`, `git`), clones nct6687d from upstream master, compiles, signs with `/ctx/MOK.priv` + `/ctx/MOK.der`, installs to `/usr/lib/modules/<kver>/extra/`, runs `depmod`, ships `MOK.der` to `/etc/pki/mok/MOK.der`, calls `nvidia-dp-fix.sh`, writes the NVIDIA option file, removes exactly the build deps it installed, and rebuilds the initramfs.
 - **`build_files/nvidia-dp-fix.sh`**: called by `build.sh` with the kernel version. Does nothing unless the stock NVIDIA module reports version 615.71.09 and `/ctx/MOK.priv` exists. Otherwise it clones NVIDIA's `open-gpu-kernel-modules` at that tag, applies the patches the stock Bazzite kmod is built with (negativo17 `nvidia-kmod.spec` and `ublue-os/akmods` `patches/ogc`, fetched from commit-pinned URLs), then every patch in `build_files/nvidia-patches/`, builds all modules and replaces the stock `extra/nvidia/*.ko.xz` with stripped, MOK-signed, xz-compressed builds.
 - **NVIDIA VRAM accounting switch**: `build.sh` writes `/usr/lib/modprobe.d/zz-nvidia-memacct.conf`, which appends `RmMemacctMode=0` to whatever `NVreg_RegistryDwords` the base image sets. Driver 615 added cgroup-based VRAM accounting; together with Bazzite's `dmemcg-booster` it makes games see only about 4 GB of VRAM.
@@ -36,6 +36,7 @@ All recipes come from the `Justfile` (defaults are filled from `image-template.e
 just build              # Build the container image with podman
 just rechunk            # Rechunk with Chunkah (what CI uses)
 just ostree-rechunk     # Classic rpm-ostree rechunker (requires root)
+just base-status        # changed/unchanged: current base digest vs. the one the published :latest was built from
 
 just check              # Validate Justfile syntax (CI runs this)
 just fix                # Auto-format Justfile
@@ -56,11 +57,14 @@ sudo bootc switch --transport containers-storage localhost/bazzite-dx-qoo:latest
 
 ## CI (GitHub Actions)
 
-- **`build.yml`**: runs on push to main, PRs, daily at 10:05 UTC, and manual dispatch. Pipeline: `just check` → `just lint` (shellcheck) → write `MOK.priv` from secret → `sudo just build` → `just rechunk` (Chunkah) → tag → push to GHCR → cosign sign. Push/sign steps only run on the default branch, never on PRs.
+- **`build.yml`**: runs on push to main, PRs, daily at 10:37 UTC, and manual dispatch (also by `build-on-new-base.yml`). Pipeline: `just check` → `just lint` (shellcheck) → write `MOK.priv` from secret → `sudo just build` (resolves the base tag to a digest with `skopeo`, builds `FROM` that digest and stores it in the label `org.opencontainers.image.base.digest`) → `just rechunk` (Chunkah) → tag → push to GHCR → cosign sign. Push/sign steps only run on the default branch, never on PRs.
+- **`build-on-new-base.yml`**: hourly at minute 41. Runs `just base-status` and dispatches `build.yml` on the default branch when it prints `changed`, so a new Bazzite base reaches the image within about an hour instead of at the next daily build. It has its own concurrency group, so it never cancels a running build.
 - **`build-disk.yml`**: builds qcow2/anaconda-iso disk images via bootc-image-builder, optionally uploading to S3. Its `IMAGE_NAME` env is hardcoded to `bazzite-dx-qoo` and must be kept in sync with `IMAGE_NAME` in `image-template.env`.
 
 ## Known Gotchas
 
+- GitHub delays scheduled runs at busy minutes. With the template default `05 10 * * *` (shared by many ublue images) the daily build started up to about 21 hours late (Nov/Dec 2026). Keep cron minutes away from the full hour and from :05.
+- A published image without the `org.opencontainers.image.base.digest` label counts as built from an unknown base: `just base-status` prints `changed` and the hourly check starts a build.
 - `build.sh` runs with `set -ouex pipefail`, so any failing command aborts the whole image build — guard genuinely optional steps with `|| true` (as done for `modinfo`).
 - `just rechunk` gives the `podman inspect` output to chunkah as a file (`--config`). Do not use `CHUNKAH_CONFIG_STR` for this output. Linux limits one environment variable to 128 KiB. The base image has 256 layers, and its output is larger than this limit. Then `podman` does not start (`Argument list too long`).
 - `just check` runs `just --fmt --check` on every `*.just` file in the repo, including `system_files/usr/share/ublue-os/just/60-custom.just` — new ujust recipes must be fmt-clean or CI fails.

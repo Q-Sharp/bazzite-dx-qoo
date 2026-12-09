@@ -8,6 +8,7 @@ export image_keywords := env_var("IMAGE_KEYWORDS")
 export image_logo_url := env_var("IMAGE_LOGO_URL")
 export default_tag := env_var("DEFAULT_TAG")
 export bib_image := env_var("BIB_IMAGE")
+base_image := `sed -n 's/^ARG BASE_IMAGE=//p' Containerfile`
 
 alias build-vm := build-qcow2
 alias rebuild-vm := rebuild-qcow2
@@ -76,30 +77,14 @@ sudoif command *args:
     }
     sudoif {{ command }} {{ args }}
 
-# This Justfile recipe builds a container image using Podman.
-#
-# Arguments:
-#   $target_image - The tag you want to apply to the image (default: $image_name).
-#   $tag - The tag for the image (default: $default_tag).
-#
-# The script constructs the version string using the tag and the current date.
-# If the git working directory is clean, it also includes the short SHA of the current HEAD.
-#
-# just build $target_image $tag
-#
-# Example usage:
-#   just build myimage mytag
-#
-# This will build an image 'myimage:mytag'
-#
-
 # Build the image using the specified parameters
 build $target_image=image_name $tag=default_tag:
     #!/usr/bin/env bash
 
     set -euox pipefail
 
-    BUILD_ARGS=()
+    BASE_REF=$(skopeo inspect --no-tags "docker://{{ base_image }}" | jq -r '.Name + "@" + .Digest')
+    BUILD_ARGS=("--build-arg" "BASE_IMAGE=${BASE_REF}")
     LABELS=()
     if [[ -z "$(git status -s)" ]]; then
         GIT_SHA=$(git rev-parse --short HEAD)
@@ -110,8 +95,6 @@ build $target_image=image_name $tag=default_tag:
         LABELS+=("--label" "org.opencontainers.image.version={{ default_tag }}.$(date +%Y%m%d)-${GIT_SHA}")
     fi
 
-    # Image metadata for https://artifacthub.io/ - This is optional but is highly recommended so we all can get a index of all the custom images
-    # The metadata by itself is not going to do anything, you choose if you want your image to be on ArtifactHub or not.
     LABELS+=("--label" "io.artifacthub.package.deprecated=false")
     LABELS+=("--label" "io.artifacthub.package.keywords={{ image_keywords }}")
     LABELS+=("--label" "io.artifacthub.package.license=Apache-2.0")
@@ -121,11 +104,30 @@ build $target_image=image_name $tag=default_tag:
     LABELS+=("--label" "org.opencontainers.image.description={{ image_desc }}")
     LABELS+=("--label" "org.opencontainers.image.title={{ image_name }}")
     LABELS+=("--label" "org.opencontainers.image.vendor={{ repo_organization }}")
+    LABELS+=("--label" "org.opencontainers.image.base.name={{ base_image }}")
+    LABELS+=("--label" "org.opencontainers.image.base.digest=${BASE_REF#*@}")
 
-    # This actually builds the image!
     PODMAN_BUILD_ARGS=("${BUILD_ARGS[@]}" "${LABELS[@]}" --pull=newer --tag "${target_image}:${tag}" --file Containerfile)
 
     podman build "${PODMAN_BUILD_ARGS[@]}" .
+
+# Print changed if the base image differs from the one the published image was built from, else unchanged
+[group('Utility')]
+base-status $target_image=image_name $tag=default_tag:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    PUBLISHED="ghcr.io/{{ lowercase(repo_organization) }}/${target_image}:${tag}"
+    CURRENT_BASE=$(skopeo inspect --no-tags "docker://{{ base_image }}" | jq -r .Digest)
+    BUILT_FROM=$(skopeo inspect --no-tags "docker://${PUBLISHED}" | jq -r '.Labels["org.opencontainers.image.base.digest"] // "none"')
+
+    echo "{{ base_image }} is ${CURRENT_BASE}" >&2
+    echo "${PUBLISHED} was built from ${BUILT_FROM}" >&2
+    if [[ "${CURRENT_BASE}" == "${BUILT_FROM}" ]]; then
+        echo unchanged
+    else
+        echo changed
+    fi
 
 # Split the image for smaller updates (New)!
 rechunk $target_image=image_name $tag=default_tag:
