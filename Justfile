@@ -83,7 +83,7 @@ build $target_image=image_name $tag=default_tag:
 
     set -euox pipefail
 
-    BASE_REF=$(skopeo inspect --no-tags "docker://{{ base_image }}" | jq -r '.Name + "@" + .Digest')
+    BASE_REF=$(skopeo inspect --retry-times 3 --no-tags "docker://{{ base_image }}" | jq -r '.Name + "@" + .Digest')
     BUILD_ARGS=("--build-arg" "BASE_IMAGE=${BASE_REF}")
     LABELS=()
     if [[ -z "$(git status -s)" ]]; then
@@ -111,22 +111,20 @@ build $target_image=image_name $tag=default_tag:
 
     podman build "${PODMAN_BUILD_ARGS[@]}" .
 
-# Print changed if the base image differs from the one the published image was built from, else unchanged
+# Print the base image digest if the published image was built from another base, else nothing
 [group('Utility')]
-base-status $target_image=image_name $tag=default_tag:
+new-base-digest $target_image=image_name $tag=default_tag:
     #!/usr/bin/env bash
     set -euo pipefail
 
     PUBLISHED="ghcr.io/{{ lowercase(repo_organization) }}/${target_image}:${tag}"
-    CURRENT_BASE=$(skopeo inspect --no-tags "docker://{{ base_image }}" | jq -r .Digest)
-    BUILT_FROM=$(skopeo inspect --no-tags "docker://${PUBLISHED}" | jq -r '.Labels["org.opencontainers.image.base.digest"] // "none"')
+    CURRENT_BASE=$(skopeo inspect --retry-times 3 --no-tags "docker://{{ base_image }}" | jq -r .Digest)
+    BUILT_FROM=$(skopeo inspect --retry-times 3 --no-tags "docker://${PUBLISHED}" | jq -r '.Labels["org.opencontainers.image.base.digest"] // "none"')
 
     echo "{{ base_image }} is ${CURRENT_BASE}" >&2
     echo "${PUBLISHED} was built from ${BUILT_FROM}" >&2
-    if [[ "${CURRENT_BASE}" == "${BUILT_FROM}" ]]; then
-        echo unchanged
-    else
-        echo changed
+    if [[ "${CURRENT_BASE}" != "${BUILT_FROM}" ]]; then
+        echo "${CURRENT_BASE}"
     fi
 
 # Split the image for smaller updates (New)!

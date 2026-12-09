@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install just
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 #v4.0.0
@@ -28,8 +30,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          status=$(just base-status)
-          echo "Base image ${status}"
-          if [[ "${status}" == changed ]]; then
-            gh workflow run build.yml
+          digest=$(just new-base-digest)
+          if [[ -z "${digest}" ]]; then
+            echo "Base image unchanged"
+            exit 0
           fi
+
+          runs=$(gh run list --workflow build.yml --branch main --limit 100 --json displayTitle,status,conclusion)
+          if jq -e 'any(.[]; .status != "completed")' <<< "${runs}" > /dev/null; then
+            echo "A build on main is still running, checking again next hour"
+            exit 0
+          fi
+          if jq -e --arg title "Build for base ${digest}" 'any(.[]; .displayTitle == $title and .conclusion != "cancelled")' <<< "${runs}" > /dev/null; then
+            echo "A build for ${digest} already ran, the daily build retries it"
+            exit 0
+          fi
+
+          gh workflow run build.yml --ref main -f base_digest="${digest}"
