@@ -81,5 +81,10 @@ UPDATER_CONFIG=/etc/bazzite-updater/config.ini
 grep -qx 'systemUpdateCommand=/usr/libexec/uupd-update' "${UPDATER_CONFIG}"
 sed -i 's|^systemUpdateCommand=.*|systemUpdateCommand=/usr/libexec/uupd-update-and-brew-upgrade.sh|' "${UPDATER_CONFIG}"
 
+NVIDIA_RUNTIME_SYNC=/usr/libexec/ublue-nvidia-flatpak-runtime-sync
+NVIDIA_RUNTIME_INSTALL='flatpak install --system --noninteractive -y flathub'
+grep -qF "${NVIDIA_RUNTIME_INSTALL}" "${NVIDIA_RUNTIME_SYNC}"
+sed -i "s|${NVIDIA_RUNTIME_INSTALL}|flatpak install --system --noninteractive --no-auto-pin -y flathub|" "${NVIDIA_RUNTIME_SYNC}"
+
 ### Verify final image and contents are correct.
 bootc container lint
