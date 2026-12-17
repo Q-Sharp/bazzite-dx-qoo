@@ -8,6 +8,7 @@ cp -avf "/ctx/system_files"/. /
 dnf5 -y copr enable codifryed/CoolerControl
 dnf5 install -y coolercontrold coolercontrol-liqctld coolercontrol liquidctl
 dnf5 -y copr disable codifryed/CoolerControl
+/ctx/install-agentty.sh
 
 ### Build nct6687 out-of-tree module (MSI NCT6687D-R fan control)
 echo "=== Building nct6687 module ==="
